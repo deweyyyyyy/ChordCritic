@@ -7,6 +7,7 @@ import { TfiHome } from "react-icons/tfi"
 import { LuSearch } from "react-icons/lu"
 import { FaUserFriends } from "react-icons/fa"
 import { Button } from "@chakra-ui/react"
+import { Link as RouterLink } from "react-router-dom"
 import '../App.css'
 
 function Home({ user, onLogout }) {
@@ -54,14 +55,14 @@ function Home({ user, onLogout }) {
       <section id="signup">
         {user ? (
           <>
-          <div>
+          <div className="user-summary">
             <Text> Hi, {" "}
               <Link 
-                variant = "underline"
-                href="http://localhost:5173/profile"
+                variant="underline" 
+                href="/profile"
                 colorPalette="purple"
-              >
-                {user.username}
+                >
+                  <RouterLink to="/profile">{user.display_name || user.username}</RouterLink>
               </Link>{" "}
             </Text>
             <Avatar.Root>

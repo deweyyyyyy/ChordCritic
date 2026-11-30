@@ -4,6 +4,8 @@ import AuthForm from "./pages/AuthForm";
 import Home from "./pages/Home";
 import Search from "./pages/Search";
 import ItemPage from "./pages/ItemPage";
+import Friends from "./pages/friends";
+import Profile from "./pages/profile";
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -26,14 +28,20 @@ export default function App() {
     setUser(null);
   }
 
+  function handleUserUpdate(updatedUser) {
+    localStorage.setItem("user", JSON.stringify(updatedUser));
+    setUser(updatedUser);
+  }
+
   return (
     <Routes>
       <Route path="/" element={<Home user={user} onLogout={handleLogout} />} />
       <Route path="/signup" element={<AuthForm key="register" mode="register" onLogin={handleLogin} />} />
       <Route path="/login" element={<AuthForm key="login" mode="login" onLogin={handleLogin} />} />
-      <Route path="/profile" element={<Home user={user} onLogout={handleLogout} />} />
       <Route path="/search" element={<Search />} />
       <Route path="/itempage/:type/:id" element={<ItemPage />} />
+      <Route path="/friends" element={<Friends />} />
+      <Route path="/profile" element={<Profile user={user} onUserUpdate={handleUserUpdate} />} />
     </Routes>
   );
 }

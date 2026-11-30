@@ -4,6 +4,7 @@ import cors from "cors";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { pool } from "./db.js";
+import { validateProfileUpdate } from "./profileValidation.js";
 
 const app = express();
 app.use(express.json());
@@ -85,6 +86,35 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
   res.json({ user: rows[0] });
 });
 
+// profile editing
+app.get("/api/profile", requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    "select id, username, email, display_name, bio, created_at from users where id = $1",
+    [req.auth.sub]
+  );
+
+  if (!rows[0]) return res.status(404).json({ error: "user not found" });
+  res.json({ user: rows[0] });
+});
+
+app.patch("/api/profile", requireAuth, async (req, res) => {
+  const { displayName, bio } = req.body ?? {};
+
+  const errors = validateProfileUpdate({ displayName, bio });
+  if (errors.length > 0) {
+    return res.status(400).json({ error: errors[0] });
+  }
+
+  const { rows } = await pool.query(
+    "update users set display_name = $1, bio = $2 where id = $3 " +
+      "returning id, username, email, display_name, bio, created_at",
+    [displayName.trim(), bio, req.auth.sub]
+  );
+
+  if (!rows[0]) return res.status(404).json({ error: "user not found" });
+  res.json({ user: rows[0] });
+});
+
 const SPOTIFY_ID = process.env.SPOTIFY_CLIENT_ID;
 const SPOTIFY_SECRET = process.env.SPOTIFY_CLIENT_SECRET;
 let spotifyToken = null;
@@ -150,6 +180,73 @@ app.get("/api/search", async (req, res) => {
   }
 });
 
+app.get("/api/friends", requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    "select u.id, u.username, u.display_name " +
+      "from friendships f join users u on u.id = f.friend_id " +
+      "where f.user_id = $1 order by u.username",
+    [req.auth.sub]
+  );
+  res.json({ friends: rows });
+});
+
+app.get("/api/users", requireAuth, async (req, res) => {
+  const q = String(req.query.q ?? "").trim();
+  const { rows } = await pool.query(
+    "select u.id, u.username, u.display_name from users u " +
+      "where u.id <> $1 " +
+      "and not exists (select 1 from friendships f where f.user_id = $1 and f.friend_id = u.id) " +
+      "and ($2::text = '' or u.username ilike '%' || $2::text || '%') " +
+      "order by u.username limit 50",
+    [req.auth.sub, q]
+  );
+  res.json({ users: rows });
+});
+
+app.post("/api/friends/:id", requireAuth, async (req, res) => {
+  const friendId = Number(req.params.id);
+  if (!Number.isInteger(friendId) || friendId === Number(req.auth.sub))
+    return res.status(400).json({ error: "invalid user" });
+
+  try {
+    await pool.query(
+      "insert into friendships (user_id, friend_id) values ($1, $2), ($2, $1) " +
+        "on conflict do nothing",
+      [req.auth.sub, friendId]
+    );
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    if (err.code === "23503") return res.status(404).json({ error: "user not found" });
+    throw err;
+  }
+});
+
+app.delete("/api/friends/:id", requireAuth, async (req, res) => {
+  const friendId = Number(req.params.id);
+  if (!Number.isInteger(friendId)) return res.status(400).json({ error: "invalid user" });
+
+  await pool.query(
+    "delete from friendships where (user_id = $1 and friend_id = $2) or (user_id = $2 and friend_id = $1)",
+    [req.auth.sub, friendId]
+  );
+  res.json({ ok: true });
+});
+
+async function fetchSpotifyItem(type, id) {
+  const token = await getSpotifyToken();
+  const r = await fetch("https://api.spotify.com/v1/" + type + "s/" + encodeURIComponent(id), {
+    headers: { Authorization: "Bearer " + token },
+  });
+  if (!r.ok) return null;
+  const s = await r.json();
+  const images = type === "album" ? s.images : s.album?.images;
+  return {
+    name: s.name,
+    artist: s.artists.map((a) => a.name).join(", "),
+    image_url: images?.[1]?.url ?? images?.[0]?.url ?? null,
+  };
+}
+
 app.get("/api/items/:type/:id", async (req, res) => {
   const { type, id } = req.params;
   if (type !== "album" && type !== "track")
@@ -185,7 +282,7 @@ app.get("/api/items/:type/:id", async (req, res) => {
       [type, id]
     );
     const reviews = await pool.query(
-      "select r.id, r.rating, r.body, r.created_at, u.username " +
+      "select r.id, r.user_id, r.rating::float as rating, r.body, r.created_at, u.username " +
         "from reviews r join users u on u.id = r.user_id " +
         "where r.item_type = $1 and r.item_id = $2 order by r.created_at desc",
       [type, id]
@@ -202,6 +299,47 @@ app.get("/api/items/:type/:id", async (req, res) => {
     console.error(err);
     res.status(500).json({ error: "could not load this item" });
   }
+});
+
+app.post("/api/items/:type/:id/reviews", requireAuth, async (req, res) => {
+  const { type, id } = req.params;
+  if (type !== "album" && type !== "track")
+    return res.status(400).json({ error: "type must be album or track" });
+
+  const rating = Number(req.body?.rating);
+  const body = typeof req.body?.body === "string" ? req.body.body.trim() : "";
+  if (!Number.isFinite(rating) || rating < 0.5 || rating > 5 || (rating * 2) % 1 !== 0)
+    return res.status(400).json({ error: "pick a rating from 0.5 to 5" });
+  if (body.length > 500)
+    return res.status(400).json({ error: "review must be 500 characters or fewer" });
+
+  const item = await fetchSpotifyItem(type, id);
+  if (!item) return res.status(404).json({ error: "item not found on Spotify" });
+
+  const { rows } = await pool.query(
+    "insert into reviews (user_id, item_type, item_id, rating, body, item_name, item_artist, item_image_url) " +
+      "values ($1, $2, $3, $4, $5, $6, $7, $8) " +
+      "on conflict (user_id, item_type, item_id) do update set " +
+      "rating = excluded.rating, body = excluded.body, created_at = now() " +
+      "returning id",
+    [req.auth.sub, type, id, rating, body || null, item.name, item.artist, item.image_url]
+  );
+  res.status(201).json({ id: rows[0].id });
+});
+
+app.get("/api/users/:id/reviews", async (req, res) => {
+  const userId = Number(req.params.id);
+  if (!Number.isInteger(userId)) return res.status(400).json({ error: "invalid user" });
+
+  const user = await pool.query("select id, username from users where id = $1", [userId]);
+  if (!user.rows[0]) return res.status(404).json({ error: "user not found" });
+
+  const reviews = await pool.query(
+    "select id, item_type, item_id, item_name, item_artist, item_image_url, rating::float as rating, body, created_at " +
+      "from reviews where user_id = $1 order by created_at desc",
+    [userId]
+  );
+  res.json({ user: user.rows[0], reviews: reviews.rows });
 });
 
 // Express 5 forwards thrown async errors here

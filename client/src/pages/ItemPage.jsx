@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from 'react-router-dom'
 import { useParams } from "react-router-dom";
 import { API } from "../api";
@@ -8,28 +8,73 @@ import { TfiHome } from "react-icons/tfi"
 import { LuSearch } from "react-icons/lu"
 import { FaUserFriends } from "react-icons/fa"
 import { Button, ButtonGroup } from "@chakra-ui/react"
+import { RatingGroup } from "@chakra-ui/react"
 
 export default function ItemPage() {
   const navigate = useNavigate();
-  const { type, id } = useParams(); // read album/track and the id from url
+  const { type, id } = useParams();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [reviewBody, setReviewBody] = useState("");
+  const [rating, setRating] = useState(0);
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  // load album/track from the server whenever url changeds
+  const loadItem = useCallback(async () => {
+    try {
+      const res = await fetch(API + "/api/items/" + type + "/" + id);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      setData(body);
+    } catch (err) {
+      setError(err.message || "Could not load this page");
+    }
+  }, [type, id]);
+
   useEffect(() => {
     setData(null);
     setError("");
+    setReviewBody("");
+    setRating(0);
+    setFormError("");
+    loadItem();
+  }, [loadItem]);
 
-    fetch(API + "/api/items/" + type + "/" + id)
-      .then(async (res) => {
-        const body = await res.json();
-        if (!res.ok) throw new Error(body.error);
-        return body;
-      })
-      .then(setData)
-      .catch((err) => setError(err.message || "Could not load this page"));
-  }, [type, id]);
+  async function handleSubmit() {
+    setFormError("");
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      setFormError("Log in to write a review.");
+      return;
+    }
+    if (rating === 0) {
+      setFormError("Pick a star rating first.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch(API + "/api/items/" + type + "/" + id + "/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify({ rating, body: reviewBody }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not save review");
+
+      setReviewBody("");
+      setRating(0);
+      await loadItem();
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   if (error) return <p className="error">{error}</p>;
   if (!data) return <p>Loading...</p>;
@@ -52,8 +97,6 @@ export default function ItemPage() {
           </div>
         </div>
 
-        {/* the star rating form and the written review stuff goes here */}
-
         <h2>Reviews</h2>
         {reviews.length === 0 && <p>No reviews yet. Be the first to review this {type}.</p>}
 
@@ -66,6 +109,18 @@ export default function ItemPage() {
       </div>
 
       <div>
+        <RatingGroup.Root
+          count={5}
+          allowHalf
+          colorPalette="purple"
+          size="lg"
+          value={rating}
+          onValueChange={(e) => setRating(e.value)}
+        >
+          <RatingGroup.HiddenInput />
+          <RatingGroup.Control />
+        </RatingGroup.Root>
+
         <Field.Root>
           <Field.Label>
             Write a review: 
@@ -76,7 +131,8 @@ export default function ItemPage() {
       </div>
 
       <div className="submit-review">
-        <Button colorPalette="purple">
+        {formError && <p className="error">{formError}</p>}
+        <Button colorPalette="purple" onClick={handleSubmit} loading={saving}>
           Submit Review
         </Button>
       </div>
