@@ -232,6 +232,28 @@ app.delete("/api/friends/:id", requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+const FEED_COLUMNS =
+  "r.id, r.user_id, u.username, r.item_type, r.item_id, r.item_name, r.item_artist, " +
+  "r.item_image_url, r.rating::float as rating, r.body, r.created_at";
+
+app.get("/api/feed", requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
+      "where r.user_id = $1 " +
+      "or r.user_id in (select friend_id from friendships where user_id = $1) " +
+      "order by r.created_at desc limit 30",
+    [req.auth.sub]
+  );
+  if (rows.length > 0) return res.json({ scope: "friends", reviews: rows });
+
+  // nothing from you or your friends yet - show the latest reviews from everyone
+  const global = await pool.query(
+    "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
+      "order by r.created_at desc limit 30"
+  );
+  res.json({ scope: "global", reviews: global.rows });
+});
+
 async function fetchSpotifyItem(type, id) {
   const token = await getSpotifyToken();
   const r = await fetch("https://api.spotify.com/v1/" + type + "s/" + encodeURIComponent(id), {
