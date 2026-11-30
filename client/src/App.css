@@ -92,6 +92,42 @@
   border-color: var(--accent-border);
 }
 
+.text-gap {
+  margin-right: 8px;
+}
+
+.button-gap {
+  margin-right: 16px;
+}
+
+.logout-gap {
+  margin-top: 8px;
+}
+
+.icon-buttons {
+  display: flex;
+  gap: 16px;
+  margin-top: 32px;
+  margin-bottom: 32px;
+  justify-content: center;
+
+  @media (max-width: 1024px) {
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+.search-button {
+  margin-top: 16px;
+  margin-bottom: 32px;
+}
+
+.submit-review {
+  margin-top: 16px;
+  margin-bottom: 32px;
+}
+
 #next-steps {
   display: flex;
   border-top: 1px solid var(--border);

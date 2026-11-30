@@ -1,14 +1,12 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import heroImg from '../assets/hero.png'
-import reactLogo from '../assets/react.svg'
-import viteLogo from '../assets/vite.svg'
 import { Link, Text } from "@chakra-ui/react"
 import { Avatar } from "@chakra-ui/react"
 import { IconButton } from "@chakra-ui/react"
 import { TfiHome } from "react-icons/tfi"
 import { LuSearch } from "react-icons/lu"
 import { FaUserFriends } from "react-icons/fa"
+import { Button } from "@chakra-ui/react"
 import '../App.css'
 
 function Home({ user, onLogout }) {
@@ -36,18 +34,19 @@ function Home({ user, onLogout }) {
           <h2>If you're logged in, click on your username to customize your profile</h2>
           <p>You can also click on the icons at the bottom to go to search for tracks/albums, return home, or find friends! </p>
         </div>
-        <div id="IconTabs">
-            <IconButton aria-label="Search for tracks/albums" colorPalette="purple" onClick={() => navigate("/Search")}>
-              <LuSearch />
-            </IconButton>
-            <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
-              <TfiHome />
-            </IconButton>
-            <IconButton aria-label="Find Friends" colorPalette="purple" onClick={() => navigate("/friends")}>
-              <FaUserFriends />
-            </IconButton>
-        </div>
       </section>
+
+      <div className="icon-buttons">
+        <IconButton aria-label="Search for tracks/albums" colorPalette="purple" onClick={() => navigate("/Search")}>
+          <LuSearch />
+        </IconButton>
+        <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
+          <TfiHome />
+        </IconButton>
+        <IconButton aria-label="Find Friends" colorPalette="purple" onClick={() => navigate("/friends")}>
+          <FaUserFriends />
+        </IconButton>
+      </div>
 
       <div className="ticks"></div>
       <section id="spacer"></section>
@@ -55,6 +54,7 @@ function Home({ user, onLogout }) {
       <section id="signup">
         {user ? (
           <>
+          <div>
             <Text> Hi, {" "}
               <Link 
                 variant = "underline"
@@ -68,18 +68,19 @@ function Home({ user, onLogout }) {
               <Avatar.Fallback name = {user.username} />
               <Avatar.Image src = {user.avatarUrl} alt = {user.username} />
             </Avatar.Root>
-            <button type="button" className="logout" onClick={() => { console.log("logout clicked", onLogout); onLogout?.(); }}>
+          </div>
+            <Button className="logout-gap" colorPalette="purple" onClick={() => { console.log("logout clicked", onLogout); onLogout?.(); }}>
               Log Out
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <button type="button" className="signup" onClick={() => navigate("/signup")}>
+            <Button colorPalette="purple" className="button-gap" onClick={() => navigate("/signup")}>
               Sign Up
-            </button>
-            <button type="button" className="login" onClick={() => navigate("/login")}>
+            </Button>
+            <Button colorPalette="purple" className="button-gap" onClick={() => navigate("/login")}>
               Log In
-            </button>
+            </Button>
           </>
         )}
       </section>

@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { API } from "../api";
+import { IconButton } from "@chakra-ui/react"
+import { TfiHome } from "react-icons/tfi"
+import { LuSearch } from "react-icons/lu"
+import { FaUserFriends } from "react-icons/fa"
+import { Button } from "@chakra-ui/react"
 
 export default function AuthForm({ mode, onLogin }) {
   const isRegister = mode === "register";
@@ -46,14 +51,14 @@ export default function AuthForm({ mode, onLogin }) {
 
       <form onSubmit={handleSubmit} className="form">
         {isRegister && (
-          <label>
-            Username
+          <label className="text-gap">
+            Username: {" "}
             <input value={username} onChange={(e) => setUsername(e.target.value)} required />
           </label>
         )}
 
-        <label>
-          Email
+        <label className="text-gap">
+          Email: {" "}
           <input
             type="email"
             value={email}
@@ -62,8 +67,8 @@ export default function AuthForm({ mode, onLogin }) {
           />
         </label>
 
-        <label>
-          Password
+        <label className="text-gap">
+          Password: {" "}
           <input
             type="password"
             value={password}
@@ -76,7 +81,7 @@ export default function AuthForm({ mode, onLogin }) {
         {isRegister && <p className="hint">Password must be at least 8 characters.</p>}
         {error && <p className="error">{error}</p>}
 
-        <button type="submit">{isRegister ? "Create account" : "Log in"}</button>
+        <Button colorPalette="purple" type="submit">{isRegister ? "Create account" : "Log in"}</Button>
       </form>
     </div>
   );
