@@ -39,6 +39,21 @@ function requireAuth(req, res, next) {
   }
 }
 
+// like requireAuth, but a missing or expired token just means req.auth stays
+// unset instead of rejecting the request
+function optionalAuth(req, res, next) {
+  const header = req.headers.authorization ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (token) {
+    try {
+      req.auth = jwt.verify(token, JWT_SECRET);
+    } catch {
+      // treat an invalid or expired token like being logged out
+    }
+  }
+  next();
+}
+
 app.get("/api/health", (req, res) => {
   res.json({ ok: true });
 });
@@ -200,17 +215,20 @@ const FEED_COLUMNS =
   "r.id, r.user_id, u.username, r.item_type, r.item_id, r.item_name, r.item_artist, " +
   "r.item_image_url, r.rating::float as rating, r.body, r.created_at";
 
-app.get("/api/feed", requireAuth, async (req, res) => {
-  const { rows } = await pool.query(
-    "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
-      "where r.user_id = $1 " +
-      "or r.user_id in (select friend_id from friendships where user_id = $1) " +
-      "order by r.created_at desc limit 30",
-    [req.auth.sub]
-  );
+app.get("/api/feed", optionalAuth, async (req, res) => {
+  const { rows } = req.auth
+    ? await pool.query(
+        "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
+          "where r.user_id = $1 " +
+          "or r.user_id in (select friend_id from friendships where user_id = $1) " +
+          "order by r.created_at desc limit 30",
+        [req.auth.sub]
+      )
+    : { rows: [] };
   if (rows.length > 0) return res.json({ scope: "friends", reviews: rows });
 
-  // nothing from you or your friends yet - show the latest reviews from everyone
+  // nothing from you or your friends yet (or not logged in) - show the
+  // latest reviews from everyone
   const global = await pool.query(
     "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
       "order by r.created_at desc limit 30"
