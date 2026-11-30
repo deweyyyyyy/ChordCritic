@@ -4,6 +4,7 @@ import cors from "cors";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { pool } from "./db.js";
+import { validateProfileUpdate } from "./profileValidation.js";
 
 const app = express();
 app.use(express.json());
@@ -81,6 +82,35 @@ app.get("/api/auth/me", requireAuth, async (req, res) => {
     "select id, username, email, display_name, created_at from users where id = $1",
     [req.auth.sub]
   );
+  if (!rows[0]) return res.status(404).json({ error: "user not found" });
+  res.json({ user: rows[0] });
+});
+
+// profile editing
+app.get("/api/profile", requireAuth, async (req, res) => {
+  const { rows } = await pool.query(
+    "select id, username, email, display_name, bio, created_at from users where id = $1",
+    [req.auth.sub]
+  );
+
+  if (!rows[0]) return res.status(404).json({ error: "user not found" });
+  res.json({ user: rows[0] });
+});
+
+app.patch("/api/profile", requireAuth, async (req, res) => {
+  const { displayName, bio } = req.body ?? {};
+
+  const errors = validateProfileUpdate({ displayName, bio });
+  if (errors.length > 0) {
+    return res.status(400).json({ error: errors[0] });
+  }
+
+  const { rows } = await pool.query(
+    "update users set display_name = $1, bio = $2 where id = $3 " +
+      "returning id, username, email, display_name, bio, created_at",
+    [displayName.trim(), bio, req.auth.sub]
+  );
+
   if (!rows[0]) return res.status(404).json({ error: "user not found" });
   res.json({ user: rows[0] });
 });

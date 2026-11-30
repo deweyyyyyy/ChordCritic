@@ -54,11 +54,11 @@ function Home({ user, onLogout }) {
       <section id="signup">
         {user ? (
           <>
-          <div>
+          <div className="user-summary">
             <Text> Hi, {" "}
               <Link 
                 variant = "underline"
-                href="http://localhost:5173/profile"
+                href="/profile"
                 colorPalette="purple"
               >
                 {user.username}
