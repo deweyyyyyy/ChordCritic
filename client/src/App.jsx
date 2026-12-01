@@ -6,6 +6,7 @@ import Search from "./pages/Search";
 import ItemPage from "./pages/ItemPage";
 import Friends from "./pages/friends";
 import Profile from "./pages/profile";
+import Recommendations from "./pages/recommendations";
 
 export default function App() {
   const [user, setUser] = useState(() => {
@@ -41,6 +42,7 @@ export default function App() {
       <Route path="/search" element={<Search />} />
       <Route path="/itempage/:type/:id" element={<ItemPage />} />
       <Route path="/friends" element={<Friends />} />
+      <Route path="/recommendations" element={<Recommendations />} />
       <Route path="/profile" element={<Profile user={user} onUserUpdate={handleUserUpdate} />} />
     </Routes>
   );

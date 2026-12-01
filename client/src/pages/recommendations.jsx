@@ -5,6 +5,7 @@ import { IconButton } from "@chakra-ui/react";
 import { TfiHome } from "react-icons/tfi";
 import { LuSearch } from "react-icons/lu";
 import { FaUserFriends } from "react-icons/fa";
+import { LuSparkles } from "react-icons/lu"
 import '../App.css'
 
 async function authFetch(path, options = {}) {
@@ -117,6 +118,9 @@ export default function Recommendations() {
       <div className="icon-buttons">
         <IconButton aria-label="Search for tracks/albums" colorPalette="purple" onClick={() => navigate("/Search")}>
           <LuSearch />
+        </IconButton>
+        <IconButton aria-label="Recommendations" colorPalette="purple" onClick={() => navigate("/recommendations")}>
+          <LuSparkles />
         </IconButton>
         <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
           <TfiHome />
