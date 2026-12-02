@@ -4,6 +4,7 @@ create table users (
   email text unique not null,
   password_hash text not null,
   display_name text,
+  bio text not null default '',
   created_at timestamptz default now()
 );
 
