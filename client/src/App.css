@@ -478,3 +478,48 @@
     border-right-color: var(--border);
   }
 }
+/* review cards, shared by the item page and the home feed */
+.review {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.review p {
+  margin: 6px 0 0;
+}
+
+/* search / feed result rows */
+.results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.results a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+}
+
+.results a:hover {
+  background: var(--accent-bg);
+}
+
+.results img {
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.error {
+  color: #c0392b;
+  margin: 8px 0;
+}
+
+.review-meta {
+  color: var(--text);
+  font-size: 0.9em;
+}

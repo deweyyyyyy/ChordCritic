@@ -9,6 +9,7 @@ import { FaUserFriends } from "react-icons/fa";
 import { FiUserPlus } from "react-icons/fi";
 import { FiUsers } from "react-icons/fi";
 import { FiUserMinus } from "react-icons/fi";
+import { LuSparkles } from "react-icons/lu"
 import '../App.css'
 import { Tabs } from "@chakra-ui/react"
 
@@ -143,7 +144,10 @@ export default function Friends() {
             <IconButton aria-label="Search for tracks/albums" colorPalette="purple" onClick={() => navigate("/Search")}>
             <LuSearch />
             </IconButton>
-            <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
+            <IconButton aria-label="Recommendations" colorPalette="purple" onClick={() => navigate("/recommendations")}>
+          <LuSparkles />
+        </IconButton>
+        <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
             <TfiHome />
             </IconButton>
             <IconButton aria-label="Find Friends" colorPalette="purple" onClick={() => navigate("/friends")}>
