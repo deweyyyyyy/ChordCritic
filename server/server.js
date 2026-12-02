@@ -12,6 +12,7 @@ import {
   getArtistId,
   getRelatedArtistIds,
   getArtistTopTracks,
+  getArtistAlbums,
 } from "./spotify.js";
 
 const app = express();
@@ -266,20 +267,41 @@ app.get("/api/recommendations", requireAuth, async (req, res) => {
       const seedId = await getArtistId(item_artist);
       if (!seedId) continue;
 
-      for (const relatedId of await getRelatedArtistIds(seedId)) {
-        const tracks = await getArtistTopTracks(relatedId);
-        for (const t of tracks) {
-          if (seen.has("track:" + t.id)) continue;
-          seen.add("track:" + t.id);
-          personalized.push({
-            item_type: "track",
-            item_id: t.id,
-            item_name: t.name,
-            item_artist: t.artist,
-            item_image_url: t.image_url,
-            reason: "Because you review " + item_artist,
+      let candidates = [];
+      try {
+        // tracks from artists related to the seed (requires extended spotify
+        // api access, which most new apps don't have)
+        for (const relatedId of await getRelatedArtistIds(seedId)) {
+          for (const t of await getArtistTopTracks(relatedId)) {
+            candidates.push({
+              item_type: "track",
+              item_id: t.id,
+              item_name: t.name,
+              item_artist: t.artist,
+              item_image_url: t.image_url,
+              reason: "Because you review " + item_artist,
+            });
+          }
+        }
+      } catch {
+        // degraded spotify tiers 403 on related-artists, so suggest more
+        // albums from the artists you already review instead
+        for (const a of await getArtistAlbums(seedId, 5)) {
+          candidates.push({
+            item_type: "album",
+            item_id: a.id,
+            item_name: a.name,
+            item_artist: a.artist,
+            item_image_url: a.image_url,
+            reason: "More from " + item_artist + ", an artist you review",
           });
         }
+      }
+
+      for (const c of candidates) {
+        if (seen.has(c.item_type + ":" + c.item_id)) continue;
+        seen.add(c.item_type + ":" + c.item_id);
+        personalized.push(c);
         if (personalized.length >= 8) break;
       }
       if (personalized.length >= 8) break;

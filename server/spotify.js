@@ -101,3 +101,12 @@ export async function getArtistTopTracks(id, limit = 2) {
   );
   return (data.tracks ?? []).slice(0, limit).map(cleanTrack);
 }
+
+// an artist's albums (this endpoint works on degraded spotify app tiers,
+// unlike related-artists and top-tracks)
+export async function getArtistAlbums(id, limit = 5) {
+  const data = await spotifyGet(
+    "/artists/" + encodeURIComponent(id) + "/albums?limit=" + limit
+  );
+  return (data.items ?? []).filter(Boolean).map(cleanAlbum);
+}
