@@ -56,6 +56,10 @@ Ask a teammate for the DATABASE_URL value - it contains a password, so share it 
 | CORS_ORIGIN | Frontend origin allowed to call the API |
 | PORT | API port (default 4000) |
 
+## Deploying
+
+Render Blueprint + full runbook in [DEPLOY.md](DEPLOY.md).
+
 ## Contributing
 
 Branching, commit format, and the PR process are in CONTRIBUTING.md. All work is tracked on our Jira board - create or find a card before starting.
