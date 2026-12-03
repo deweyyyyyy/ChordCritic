@@ -9,6 +9,7 @@ import { LuSearch } from "react-icons/lu"
 import { FaUserFriends } from "react-icons/fa"
 import { Button, ButtonGroup } from "@chakra-ui/react"
 import { RatingGroup } from "@chakra-ui/react"
+import { LuSparkles } from "react-icons/lu"
 
 export default function ItemPage() {
   const navigate = useNavigate();
@@ -141,6 +142,9 @@ export default function ItemPage() {
       <div className="icon-buttons">
         <IconButton aria-label="Search for tracks/albums" colorPalette="purple" onClick={() => navigate("/Search")}>
           <LuSearch />
+        </IconButton>
+        <IconButton aria-label="Recommendations" colorPalette="purple" onClick={() => navigate("/recommendations")}>
+          <LuSparkles />
         </IconButton>
         <IconButton aria-label="Homepage" colorPalette="purple" onClick={() => navigate("/")}>
           <TfiHome />

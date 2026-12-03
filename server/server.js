@@ -5,6 +5,14 @@ import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import { pool } from "./db.js";
 import { validateProfileUpdate } from "./profileValidation.js";
+import {
+  searchSpotify,
+  getAlbum,
+  getTrack,
+  getArtistId,
+  getRelatedArtistIds,
+  getArtistTopTracks,
+} from "./spotify.js";
 
 const app = express();
 app.use(express.json());
@@ -29,6 +37,21 @@ function requireAuth(req, res, next) {
   } catch {
     res.status(401).json({ error: "invalid or expired token" });
   }
+}
+
+// like requireAuth, but a missing or expired token just means req.auth stays
+// unset instead of rejecting the request
+function optionalAuth(req, res, next) {
+  const header = req.headers.authorization ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (token) {
+    try {
+      req.auth = jwt.verify(token, JWT_SECRET);
+    } catch {
+      // treat an invalid or expired token like being logged out
+    }
+  }
+  next();
 }
 
 app.get("/api/health", (req, res) => {
@@ -117,63 +140,18 @@ app.patch("/api/profile", requireAuth, async (req, res) => {
 
 const SPOTIFY_ID = process.env.SPOTIFY_CLIENT_ID;
 const SPOTIFY_SECRET = process.env.SPOTIFY_CLIENT_SECRET;
-let spotifyToken = null;
-let spotifyTokenExpires = 0;
-
-async function getSpotifyToken() {
-  if (spotifyToken && Date.now() < spotifyTokenExpires) return spotifyToken;
-
-  const res = await fetch("https://accounts.spotify.com/api/token", {
-    method: "POST",
-    headers: {
-      Authorization: "Basic " + Buffer.from(SPOTIFY_ID + ":" + SPOTIFY_SECRET).toString("base64"),
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: "grant_type=client_credentials",
-  });
-  if (!res.ok) throw new Error("Spotify token request failed: " + res.status);
-
-  const data = await res.json();
-  spotifyToken = data.access_token;
-  spotifyTokenExpires = Date.now() + (data.expires_in - 60) * 1000;
-  return spotifyToken;
+function spotifyConfigured() {
+  return Boolean(SPOTIFY_ID && SPOTIFY_SECRET);
 }
 
 app.get("/api/search", async (req, res) => {
   const q = String(req.query.q ?? "").trim();
   if (!q) return res.status(400).json({ error: "enter something to search for" });
-  if (!SPOTIFY_ID || !SPOTIFY_SECRET)
+  if (!spotifyConfigured())
     return res.status(500).json({ error: "Spotify credentials are not set on the server" });
 
   try {
-    const token = await getSpotifyToken();
-    const params = new URLSearchParams({ q, type: "album,track", limit: "10" });
-    const spotifyRes = await fetch("https://api.spotify.com/v1/search?" + params, {
-      headers: { Authorization: "Bearer " + token },
-    });
-
-    if (!spotifyRes.ok) {
-      console.error("Spotify search failed:", spotifyRes.status, await spotifyRes.text());
-      return res.status(502).json({ error: "Spotify search failed" });
-    }
-
-    const data = await spotifyRes.json();
-    const image = (images) => images?.[1]?.url ?? images?.[0]?.url ?? null;
-
-    res.json({
-      albums: (data.albums?.items ?? []).filter(Boolean).map((a) => ({
-        id: a.id,
-        name: a.name,
-        artist: a.artists.map((x) => x.name).join(", "),
-        image_url: image(a.images),
-      })),
-      tracks: (data.tracks?.items ?? []).filter(Boolean).map((t) => ({
-        id: t.id,
-        name: t.name,
-        artist: t.artists.map((x) => x.name).join(", "),
-        image_url: image(t.album?.images),
-      })),
-    });
+    res.json(await searchSpotify(q));
   } catch (err) {
     console.error(err);
     res.status(502).json({ error: "Could not reach Spotify" });
@@ -232,49 +210,106 @@ app.delete("/api/friends/:id", requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+const FEED_COLUMNS =
+  "r.id, r.user_id, u.username, r.item_type, r.item_id, r.item_name, r.item_artist, " +
+  "r.item_image_url, r.rating::float as rating, r.body, r.created_at";
+
+app.get("/api/feed", optionalAuth, async (req, res) => {
+  const { rows } = req.auth
+    ? await pool.query(
+        "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
+          "where r.user_id = $1 " +
+          "or r.user_id in (select friend_id from friendships where user_id = $1) " +
+          "order by r.created_at desc limit 30",
+        [req.auth.sub]
+      )
+    : { rows: [] };
+  if (rows.length > 0) return res.json({ scope: "friends", reviews: rows });
+
+  // nothing from you or your friends yet (or not logged in) - show the
+  // latest reviews from everyone
+  const global = await pool.query(
+    "select " + FEED_COLUMNS + " from reviews r join users u on u.id = r.user_id " +
+      "order by r.created_at desc limit 30"
+  );
+  res.json({ scope: "global", reviews: global.rows });
+});
+
+app.get("/api/recommendations", requireAuth, async (req, res) => {
+  // trending: most reviewed items, computed purely from review snapshots
+  const trending = await pool.query(
+    "select item_type, item_id, item_name, item_artist, max(item_image_url) as item_image_url, " +
+      "count(*)::int as review_count, avg(rating)::float as avg_rating " +
+      "from reviews group by item_type, item_id, item_name, item_artist " +
+      "order by review_count desc, avg_rating desc limit 10"
+  );
+
+  // personalized: top tracks of artists related to the ones you review most.
+  // if anything here fails (no reviews, spotify down or rate limited), we still
+  // return trending so the page always has something to show
+  const personalized = [];
+  try {
+    const artists = await pool.query(
+      "select item_artist, count(*)::int as n from reviews where user_id = $1 " +
+        "group by item_artist order by n desc limit 3",
+      [req.auth.sub]
+    );
+
+    const reviewed = await pool.query(
+      "select item_type || ':' || item_id as key from reviews where user_id = $1",
+      [req.auth.sub]
+    );
+    const seen = new Set(reviewed.rows.map((r) => r.key));
+
+    for (const { item_artist } of artists.rows) {
+      const seedId = await getArtistId(item_artist);
+      if (!seedId) continue;
+
+      for (const relatedId of await getRelatedArtistIds(seedId)) {
+        const tracks = await getArtistTopTracks(relatedId);
+        for (const t of tracks) {
+          if (seen.has("track:" + t.id)) continue;
+          seen.add("track:" + t.id);
+          personalized.push({
+            item_type: "track",
+            item_id: t.id,
+            item_name: t.name,
+            item_artist: t.artist,
+            item_image_url: t.image_url,
+            reason: "Because you review " + item_artist,
+          });
+        }
+        if (personalized.length >= 8) break;
+      }
+      if (personalized.length >= 8) break;
+    }
+  } catch (err) {
+    console.error("recommendations:", err.message);
+  }
+
+  res.json({ personalized: personalized.slice(0, 8), trending: trending.rows });
+});
+
+
 async function fetchSpotifyItem(type, id) {
-  const token = await getSpotifyToken();
-  const r = await fetch("https://api.spotify.com/v1/" + type + "s/" + encodeURIComponent(id), {
-    headers: { Authorization: "Bearer " + token },
-  });
-  if (!r.ok) return null;
-  const s = await r.json();
-  const images = type === "album" ? s.images : s.album?.images;
-  return {
-    name: s.name,
-    artist: s.artists.map((a) => a.name).join(", "),
-    image_url: images?.[1]?.url ?? images?.[0]?.url ?? null,
-  };
+  try {
+    return type === "album" ? await getAlbum(id) : await getTrack(id);
+  } catch (err) {
+    console.error("Spotify item failed:", err.message);
+    return null;
+  }
 }
 
 app.get("/api/items/:type/:id", async (req, res) => {
   const { type, id } = req.params;
   if (type !== "album" && type !== "track")
     return res.status(400).json({ error: "type must be album or track" });
-  if (!SPOTIFY_ID || !SPOTIFY_SECRET)
+  if (!spotifyConfigured())
     return res.status(500).json({ error: "Spotify credentials are not set on the server" });
 
   try {
-    const token = await getSpotifyToken();
-    const spotifyRes = await fetch(
-      "https://api.spotify.com/v1/" + type + "s/" + encodeURIComponent(id),
-      { headers: { Authorization: "Bearer " + token } }
-    );
-    if (spotifyRes.status === 404) return res.status(404).json({ error: "not found on Spotify" });
-    if (!spotifyRes.ok) {
-      console.error("Spotify item failed:", spotifyRes.status, await spotifyRes.text());
-      return res.status(502).json({ error: "Spotify lookup failed" });
-    }
-
-    const s = await spotifyRes.json();
-    const images = type === "album" ? s.images : s.album?.images;
-    const item = {
-      id: s.id,
-      type,
-      name: s.name,
-      artist: s.artists.map((a) => a.name).join(", "),
-      image_url: images?.[0]?.url ?? null,
-    };
+    const s = await (type === "album" ? getAlbum(id) : getTrack(id));
+    const item = { ...s, type };
 
     const stats = await pool.query(
       "select avg(rating)::float as average, count(*)::int as count " +
@@ -312,6 +347,8 @@ app.post("/api/items/:type/:id/reviews", requireAuth, async (req, res) => {
     return res.status(400).json({ error: "pick a rating from 0.5 to 5" });
   if (body.length > 500)
     return res.status(400).json({ error: "review must be 500 characters or fewer" });
+  if (!spotifyConfigured())
+    return res.status(500).json({ error: "Spotify credentials are not set on the server" });
 
   const item = await fetchSpotifyItem(type, id);
   if (!item) return res.status(404).json({ error: "item not found on Spotify" });
